@@ -21,6 +21,8 @@ permissions:
   actions: read
 engine:
   id: claude
+  # Threat detection defaults to the model alias "detection", which gh-aw resolves against the provider's live model catalog. The Requesty router did not provide one, so detection failed with catalog_unavailable (engine_error exit=2); gh-aw then turned the direct push into a review PR, which this repo is not allowed to create. With model-catalog: false the model is passed verbatim and detection uses the main agent's model instead of the alias. Side effects: models: aliases and model: router are not usable.
+  model-catalog: false
   env:
     ANTHROPIC_BASE_URL: https://router.eu.requesty.ai
 network:
