@@ -2,6 +2,7 @@
 name: skill-pr-reviewer
 description: Review pull requests with installed expert skills
 on:
+  bots: ["renovate[bot]"]
   pull_request:
     types: [ready_for_review]
   workflow_run:
