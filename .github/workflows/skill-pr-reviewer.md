@@ -43,9 +43,15 @@ tools:
     trusted-users:
       - "renovate[bot]"
   bash:
+    # With a restricted allowlist every part of a compound command (;, &&, pipes, subshells) is checked on its own, and one disallowed part denies the whole command. The agent's "git log ...; git diff ...; (mvn package ... | tail -60)" was denied because git log and git diff were not listed (gh-aw only enables git add/branch/checkout/commit/merge/rm/switch/status for push-to-pull-request-branch). Both are read-only.
     - "mvn:*"
+    - "git log:*"
+    - "git diff:*"
 safe-outputs:
   push-to-pull-request-branch:
+    # The default target "triggering" needs a pull request event; on workflow_run there is none, so the push failed with 'target "triggering" requires pull request context'. "*" lets the agent name the PR via pull_request_number in the safe output message (see prompt). Since "*" accepts any PR, required-author restricts pushes to PRs opened by the Renovate app (login renovate[bot]); any other author is rejected before a branch write.
+    target: "*"
+    required-author: app/renovate
     # gh-aw blocks agent changes to dependency files, .github/ and .claude/ by default (supply-chain protection); pom.xml is exempt as Maven fixes live there
     protected-files:
       policy: request-review
@@ -80,8 +86,8 @@ Select the installed skills that match the pull request's change type. Dependenc
 This workflow runs when the `build-publish` workflow has completed with a failure on a `renovate/**` branch. Find the open pull request for the workflow run's head branch.
 
 1. Determine what was updated and whether it is a patch, minor or major bump.
-2. Reproduce the failure with `mvn package --batch-mode --no-transfer-progress` and read the build log.
-3. Apply the smallest fix and push it to the pull request branch. Never remove, disable or weaken tests. The push starts a new `build-publish` run. If it fails again, this workflow runs again.
+2. Reproduce the failure with `mvn package --batch-mode --no-transfer-progress` and read the build log. Run each command on its own: a chain with `;`, `&&` or a subshell is denied as a whole if any part is not allowed.
+3. Apply the smallest fix and push it to the pull request branch with `push_to_pull_request_branch`, always passing the pull request's number as `pull_request_number` (there is no triggering pull request in this run). Never remove, disable or weaken tests. The push starts a new `build-publish` run. If it fails again, this workflow runs again.
 4. Make at most 2 repair attempts per pull request. Count earlier fix commits on the branch that are not authored by `renovate[bot]`. After 2 attempts, or when the cause is beyond what you can determine from the build log and release notes, do not guess: leave a review comment on the relevant diff line stating the exact failing command or error and what you tried.
 5. If the build is not failing, or the pull request is not an update you can improve, call `noop`.
 
