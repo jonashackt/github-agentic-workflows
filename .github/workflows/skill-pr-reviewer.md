@@ -10,6 +10,10 @@ on:
     types: [completed]
     branches: ["renovate/**"]
 if: ${{ github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'failure' }}
+# The generated default keys on github.ref, which is always refs/heads/main for workflow_run, so all Renovate PRs shared one group and cancelled each other's runs ("Canceling since a higher priority waiting request ... exists"). Key on the failed run's branch instead: one group per Renovate PR, and a newer run for the same branch still cancels the stale one. pull_request events keep their PR-number key.
+concurrency:
+  group: "gh-aw-${{ github.workflow }}-${{ github.event.workflow_run.head_branch || github.event.pull_request.number || github.run_id }}"
+  cancel-in-progress: true
 permissions:
   contents: read
   issues: read
