@@ -26,10 +26,18 @@ network:
     - router.eu.requesty.ai
 skills:
   - .github/skills/maven-dependency-upgrade-review
+# workflow_run jobs run on the default branch, so without this the agent only sees main and cannot reproduce the failing build or push a fix (it reported "no renovate/** branch fetched, no git credentials"). Check out the branch of the failed build-publish run instead. fetch-depth 0 because push-to-pull-request-branch compares origin/<branch>..<branch> and needs the history. Unverified: whether pushing works from this checkout on workflow_run, to be confirmed with a test run on a failing Renovate PR. Pull request events keep their default checkout of the PR commit, so the ref must fall back for them.
+checkout:
+  ref: ${{ github.event.workflow_run.head_branch || github.head_ref || github.ref }}
+  fetch-depth: 0
 tools:
   github:
     toolsets: [repos, issues, pull_requests]
+    # The MCP gateway hides everything below this integrity level from the agent
     min-integrity: approved
+    # GitHub classifies renovate[bot] as author_association CONTRIBUTOR, so its PRs count as "unapproved" and were filtered out (DIFC-FILTERED in the MCP gateway log), although the gh-aw docs call it a trusted bot. trusted-users only raises this one account to "approved" and keeps the global level, which is safer than min-integrity: unapproved. Caveat: the agent now reads Renovate PR bodies, which contain third-party release notes.
+    trusted-users:
+      - "renovate[bot]"
   bash:
     - "mvn:*"
 safe-outputs:
