@@ -525,6 +525,11 @@ That's it, your main branch should be protected.
 __What the agent is (not) allowed to change:__ gh-aw protects dependency files, `.github/` and `.claude/` by default - changes there request a human review instead of being pushed. I excluded `pom.xml`, since that's where most Maven fixes happen. Workflows in `.github/` stay protected on purpose, so the agent can't change the pipeline that judges its own fix. That means: GitHub Actions version bumps are opened & merged by Renovate, but if one breaks the build, that's a case for me.
 
 
+Now when everything is working correctly, GitHub Agentic Workflows starts our [skill-pr-reviewer](.github/workflows/skill-pr-reviewer.md) workflow and analyzes the issue with a failing Renovate PR. Then by using Claude Code, it comes up with a fix and commits to the PR:
+
+![](docs/github-agentic-workflows-claude-commit-spring-boot-v3-v4-migration.png)
+
+
 # Links
 
 https://docs.github.com/en/copilot/concepts/agent-capabilities/agent-powered-workflows-and-operations/about-github-agentic-workflows
