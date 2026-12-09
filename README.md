@@ -507,9 +507,8 @@ The agent never merges. That's on purpose: the [`merge-pull-request` safe output
 __What you need to set up:__
 
 1. Install the Renovate GitHub App for the repository
-2. Create a fine-grained PAT (Contents: read & write)
-3. Store the PAT as a repository secret called `GH_AW_CI_TRIGGER_TOKEN`: `gh aw secrets set GH_AW_CI_TRIGGER_TOKEN --value "<pat>"`. Pushes with the default `GITHUB_TOKEN` don't start new workflow runs - so after a fix, there would be no new build. With the PAT the agent pushes an extra empty commit that does. Use squash merges to hide those.
-4. Branch protection on `main` requiring `build-and-test`, so Renovate only merges green PRs. 
+2. Create the `renovate-repair` GitHub App and store its private key as the secret `APP_PRIVATE_KEY` - see [below](#the-renovate-repair-github-app). Pushes with the default `GITHUB_TOKEN` don't start new workflow runs, so after a fix there would be no new build. A push with the App's token does.
+3. Branch protection on `main` requiring `build-and-test`, so Renovate only merges green PRs. 
 
 Protecting the main branch, you need to create a __New branch ruleset__ under __Ruleset__ in the repository settings:
 
@@ -520,6 +519,71 @@ Also check `Require a pull request before merging` with 0 required approvals in 
 ![](docs/github-protected-main-branch.png)
 
 That's it, your main branch should be protected.
+
+
+## The `renovate-repair` GitHub App
+
+Pushes with the default `GITHUB_TOKEN` don't start workflow runs, so a fix from the agent would never get built. gh-aw has a PAT workaround for that (secret `GH_AW_CI_TRIGGER_TOKEN`), which pushes an extra empty commit `ci: trigger checks` to start the build. It looks like this:
+
+![](docs/github-agentic-workflows-extra-commit-to-trigger-actionsworkflow.png)
+
+I don't really like it - and there's another problem: that commit is "authored by me", and Renovate marks the PR as _Edited/Blocked_ ("Renovate will not automatically rebase this PR, because it does not recognize the last commit author").
+
+Luckily there's a different, much cleaner solution: A GitHub App (which isn't really an "App") - It is a service account of its own (`renovate-repair[bot]`) with only the permissions it needs, and a push with its token starts `build-publish` directly. The token is minted per run and revoked afterwards, so there is no PAT to rotate. Despite the name nobody uses the App, it is just a role.
+
+__1. Register the App__ at https://github.com/settings/apps/new (or under your organization's settings):
+
+- __GitHub App name__: `renovate-repair` (must be globally unique, add a prefix if it is taken). The bot login becomes `<slug>[bot]`.
+- __Homepage URL__: any valid URL, GitHub only requires a value. It shows up on the App's public page, so link to the place that explains what the App is for, e.g. this repository.
+- __Webhook__: uncheck _Active_, the App only gets used for tokens
+- __Repository permissions__: `Contents: Read and write` (push the fix), `Pull requests: Read and write` (review comments), `Issues: Read and write` (gh-aw opens an issue when the agent reports a failure). `Metadata: Read` is added automatically. No `Workflows` permission on purpose: the App can't touch `.github/workflows/`, which matches the protection described below.
+- __Where can this GitHub App be installed?__: _Only on this account_
+
+I derived these permissions from the safe outputs this workflow uses. If a run complains about a missing one, add it in the App's settings and accept the changed permissions on the installation.
+
+![](docs/create-github-app-for-ai-pr-reviewer-01.png)
+
+![](docs/create-github-app-for-ai-pr-reviewer-02.png)
+
+
+__2. Create a private key__: after registering the App, there should be a hint at the top of the App's settings page, _Registration successful. You must generate a private key in order to install your GitHub App_. Click on `New key`, which downloads you a `.pem` file. Note the __Client ID__ at the top of the page.
+
+__3. Install the App__ on the repository: Click on _Install App_ in the left menu of the App's settings, in `Choose an account to install renovate-repair on:` press `Install` on your GitHub account - and select `Only select repositories ` and pick this repository - and finally click `Install`. (you can even use my [AI generated logo file](docs/Blue-Badge-Claude-with-Paint-Roller.png) under `Display information/Upload a logo...` for your new GitHub App under https://github.com/settings/installations).
+
+__4. Store the private key__ as a repository secret and delete the key file. The Client ID is not a secret, so it goes straight into the workflow in step 5:
+
+```shell
+gh aw secrets set APP_PRIVATE_KEY --value "$(cat renovate-repair.*.private-key.pem)"
+rm renovate-repair.*.private-key.pem
+```
+
+__5. Use the App in the workflow__ by adding this to [skill-pr-reviewer.md](.github/workflows/skill-pr-reviewer.md):
+
+```yaml
+safe-outputs:
+  github-app:
+    client-id: "<client-id>"
+    private-key: ${{ secrets.APP_PRIVATE_KEY }}
+  push-to-pull-request-branch:
+    github-token-for-extra-empty-commit: none
+```
+
+The `client-id` has to be the App's ID, not its name `renovate-repair`. The gh-aw docs show a numeric App ID as the value, so if minting the token fails, try the other one of the two values. `github-token-for-extra-empty-commit: none` removes the PAT fallback from the compiled workflow for good, even if a `GH_AW_CI_TRIGGER_TOKEN` secret still exists.
+
+Then run `gh aw compile --approve`. gh-aw treats a new secret as a security-relevant change and refuses to compile without `--approve`, so review the listed secret (`APP_PRIVATE_KEY`) first.
+
+That a push with the App token starts `build-publish` is derived from the gh-aw docs ("Triggering CI"), not tested yet. Check on the first run that the build starts for the fix commit and that the commit is authored by `renovate-repair[bot]`.
+
+### One App for all your repositories
+
+You register the App once and reuse it for every repository you want the agent to look after:
+
+- __Installation__: choose `All repositories` in step 3 to cover repositories you create later, at the price of write access to all of them. With selected repositories you add each new one by hand under https://github.com/settings/installations.
+- __Token scope__: a single run gets less than the installation. Without a `repositories` field the gh-aw docs say the minted token is limited to the repository the workflow runs in, only `repositories: ["*"]` opens it to everything. Leave the field out.
+- __Secret per repository__: run step 4 again in every repository. As far as I know a personal account has no account-wide Actions secrets (an organization has). The Client ID is the same everywhere and already written into the workflow. Keep the `.pem` in a password manager, or generate one key per repository (an App can have several keys, each revocable on its own).
+- __Workflow per repository__: copy [skill-pr-reviewer.md](.github/workflows/skill-pr-reviewer.md) and the skill in `.github/skills/`, adjust the build command in the prompt and compile. The frontmatter stays as it is.
+
+__Not solved by the App alone:__ Renovate decides by commit author whether a PR was "edited", and `renovate-repair[bot]` is not `renovate[bot]`. The PR stays _Edited/Blocked_ until Renovate is told to ignore that author (`gitIgnoredAuthors` in [renovate.json](renovate.json)). Be careful with that: when Renovate rebases, it overwrites the agent's fix commits, the build turns red again and the agent starts over.
 
 
 __What the agent is (not) allowed to change:__ gh-aw protects dependency files, `.github/` and `.claude/` by default - changes there request a human review instead of being pushed. I excluded `pom.xml`, since that's where most Maven fixes happen. Workflows in `.github/` stay protected on purpose, so the agent can't change the pipeline that judges its own fix. That means: GitHub Actions version bumps are opened & merged by Renovate, but if one breaks the build, that's a case for me.

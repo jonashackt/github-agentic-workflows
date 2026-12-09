@@ -50,7 +50,13 @@ tools:
     - "git log:*"
     - "git diff:*"
 safe-outputs:
+  # Service identity "renovate-repair" (GitHub App) for all safe outputs. Pushes with the default GITHUB_TOKEN start no workflow runs; a push with the App token does, so the fix commit itself starts build-publish. Commits are authored by renovate-repair[bot]. The client-id is public, only the private key is a secret. No "repositories" field: the minted token is limited to this repository.
+  github-app:
+    client-id: "Iv23li50gy9aPrpDllkM"
+    private-key: ${{ secrets.APP_PRIVATE_KEY }}
   push-to-pull-request-branch:
+    # "none" removes the GH_AW_CI_TRIGGER_TOKEN PAT fallback from the compiled workflow: no extra empty "ci: trigger checks" commit authored by a person, which also made Renovate mark the PR as edited.
+    github-token-for-extra-empty-commit: none
     # The default target "triggering" needs a pull request event; on workflow_run there is none, so the push failed with 'target "triggering" requires pull request context'. "*" lets the agent name the PR via pull_request_number in the safe output message (see prompt). Since "*" accepts any PR, required-author restricts pushes to PRs opened by the Renovate app (login renovate[bot]); any other author is rejected before a branch write.
     target: "*"
     required-author: app/renovate
