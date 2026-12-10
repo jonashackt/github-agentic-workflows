@@ -536,7 +536,7 @@ __1. Register the App__ at https://github.com/settings/apps/new (or under your o
 - __GitHub App name__: `renovate-repair` (must be globally unique, add a prefix if it is taken). The bot login becomes `<slug>[bot]`.
 - __Homepage URL__: any valid URL, GitHub only requires a value. It shows up on the App's public page, so link to the place that explains what the App is for, e.g. this repository.
 - __Webhook__: uncheck _Active_, the App only gets used for tokens
-- __Repository permissions__: `Contents: Read and write` (push the fix), `Pull requests: Read and write` (review comments), `Issues: Read and write` (gh-aw opens an issue when the agent reports a failure). `Metadata: Read` is added automatically. No `Workflows` permission on purpose: the App can't touch `.github/workflows/`, which matches the protection described below.
+- __Repository permissions__: `Contents: Read and write` (push the fix), `Pull requests: Read and write` (review comments), `Issues: Read and write` (gh-aw opens an issue when the agent reports a failure), `Actions: Read-only` and `Checks: Read-only` (the final `conclusion` job of every run asks for these, without them it fails with "The permissions requested are not granted to this installation" even though the fix was pushed). `Metadata: Read` is added automatically. No `Workflows` permission on purpose: the App can't touch `.github/workflows/`, which matches the protection described below.
 - __Where can this GitHub App be installed?__: _Only on this account_
 
 I derived these permissions from the safe outputs this workflow uses. If a run complains about a missing one, add it in the App's settings and accept the changed permissions on the installation.
@@ -574,7 +574,7 @@ Then run `gh aw compile --approve`. gh-aw treats a new secret as a security-rele
 
 That a push with the App token starts `build-publish` is derived from the gh-aw docs ("Triggering CI"), not tested yet. Check on the first run that the build starts for the fix commit and that the commit is authored by `renovate-repair[bot]`.
 
-### One App for all your repositories
+### If you want a setup for all your repositories
 
 You register the App once and reuse it for every repository you want the agent to look after:
 
@@ -583,15 +583,28 @@ You register the App once and reuse it for every repository you want the agent t
 - __Secret per repository__: run step 4 again in every repository. As far as I know a personal account has no account-wide Actions secrets (an organization has). The Client ID is the same everywhere and already written into the workflow. Keep the `.pem` in a password manager, or generate one key per repository (an App can have several keys, each revocable on its own).
 - __Workflow per repository__: copy [skill-pr-reviewer.md](.github/workflows/skill-pr-reviewer.md) and the skill in `.github/skills/`, adjust the build command in the prompt and compile. The frontmatter stays as it is.
 
-__Not solved by the App alone:__ Renovate decides by commit author whether a PR was "edited", and `renovate-repair[bot]` is not `renovate[bot]`. The PR stays _Edited/Blocked_ until Renovate is told to ignore that author (`gitIgnoredAuthors` in [renovate.json](renovate.json)). Be careful with that: when Renovate rebases, it overwrites the agent's fix commits, the build turns red again and the agent starts over.
+### Make Renovate accept the fix commits
+
+Renovate decides by commit author whether a PR was "edited", and `renovate-repair[bot]` is not `renovate[bot]`. Without help it posts an _Edited/Blocked Notification_ and doesn't merge the PR:
+
+![](docs/renovate-edited-blocked-notification.png)
+
+So [renovate.json](renovate.json) tells it to ignore that author:
+
+```json
+"gitIgnoredAuthors": ["<app-id>+renovate-repair[bot]@users.noreply.github.com"],
+"rebaseWhen": "conflicted"
+```
+
+The `<app-id>` is the number in the bot's noreply address, you can read it off any of its commits (`git log --format='%ae'`). `rebaseWhen: "conflicted"` is the safety net: if Renovate rebased a branch for any other reason, it would overwrite the agent's fix commits, the build would turn red again and the agent would start over. The price is that PR branches can fall behind `main` until there is a conflict. Both settings come from the Renovate docs and are not tested over a longer time yet.
 
 
 __What the agent is (not) allowed to change:__ gh-aw protects dependency files, `.github/` and `.claude/` by default - changes there request a human review instead of being pushed. I excluded `pom.xml`, since that's where most Maven fixes happen. Workflows in `.github/` stay protected on purpose, so the agent can't change the pipeline that judges its own fix. That means: GitHub Actions version bumps are opened & merged by Renovate, but if one breaks the build, that's a case for me.
 
 
-Now when everything is working correctly, GitHub Agentic Workflows starts our [skill-pr-reviewer](.github/workflows/skill-pr-reviewer.md) workflow and analyzes the issue with a failing Renovate PR. Then by using Claude Code, it comes up with a fix and commits to the PR:
+Now when everything is working correctly, GitHub Agentic Workflows starts our [skill-pr-reviewer](.github/workflows/skill-pr-reviewer.md) workflow and analyzes the issue with a failing Renovate PR. Then by using Claude Code, it comes up with a fix and commits to the PR. With the `renovate-repair` App the fix commit comes from `renovate-repair[bot]` instead of a person. It starts `build-publish` on its own, so there is no extra `ci: trigger checks` commit anymore, and the required check turns green:
 
-![](docs/github-agentic-workflows-claude-commit-spring-boot-v3-v4-migration.png)
+![](docs/renovate-repair-in-action.png)
 
 
 # Links
