@@ -614,6 +614,10 @@ And if you give Renovate a little time for its next run on the repository to fin
 
 ![](docs/renovate-renovat-repairbot-full-cycle.png)
 
+What's also worth mentioning: Since we don't use the default GitHub Agentic Workflows PAT workaround (with the secret `GH_AW_CI_TRIGGER_TOKEN`) that pushes an extra empty commit `ci: trigger checks` - but instead use a GitHub App (aka Role) - the commit history is really clean! After Renovate, Claude and the Agentic Workflow represented by our "renovate-repair bot" (the App) did their job in the PR, which later gets merged by Renovate, the history looks really good:
+
+![](docs/github-repo-clean-commit-history.png)
+
 
 
 # Links
