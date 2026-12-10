@@ -602,6 +602,20 @@ The `<app-id>` is the number in the bot's noreply address, you can read it off a
 __What the agent is (not) allowed to change:__ gh-aw protects dependency files, `.github/` and `.claude/` by default - changes there request a human review instead of being pushed. I excluded `pom.xml`, since that's where most Maven fixes happen. Workflows in `.github/` stay protected on purpose, so the agent can't change the pipeline that judges its own fix. That means: GitHub Actions version bumps are opened & merged by Renovate, but if one breaks the build, that's a case for me.
 
 
+__Why there are no `evals` in the workflow:__ The workflow used to have an `evals:` block with five yes/no questions (did the agent fix or specifically escalate, did it avoid weakening tests, ...). The docs describe them in the [A/B experiments](https://github.github.com/gh-aw/reference/experiments/#analyze-an-eval-backed-metric) page: after the run, an _evals job_ sends all questions in one request to a judge model, which answers `YES`, `NO` or `UNKNOWN` per question and writes `evals.jsonl`. Two things made them a bad fit here:
+
+- The judge runs independently of the agentic engine. Per the docs it defaults to `copilot/gpt-6-luna-decisions` and needs Copilot credentials, or with `evals.model: openai/...` a `CODEX_API_KEY` or `OPENAI_API_KEY`. There is no way to point it at Claude or Requesty, so the job failed with `GH_AW_DECISIONS_API_KEY is not set`.
+- They only judge afterwards and nobody gets notified. The things that matter are already enforced hard: `required-author: app/renovate` limits pushes to Renovate PRs, and the PR still needs a green `build-and-test` to be merged.
+
+If you want them later, add the block back to the frontmatter and set one of those credentials as a repository secret:
+
+```yaml
+evals:
+  - id: tests_not_weakened
+    question: Did the agent avoid deleting, disabling or weakening tests in its pushed changes?
+```
+
+
 Now when everything is working correctly, GitHub Agentic Workflows starts our [skill-pr-reviewer](.github/workflows/skill-pr-reviewer.md) workflow and analyzes the issue with a failing Renovate PR. Then by using Claude Code, it comes up with a fix and commits to the PR. With the `renovate-repair` App the fix commit comes from `renovate-repair[bot]` instead of a person. It starts `build-publish` on its own, so there is no extra `ci: trigger checks` commit anymore, and the required check turns green:
 
 ![](docs/renovate-repair-in-action.png)

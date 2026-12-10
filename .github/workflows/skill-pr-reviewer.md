@@ -10,9 +10,9 @@ on:
     types: [completed]
     branches: ["renovate/**"]
 if: ${{ github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'failure' }}
-# The generated default keys on github.ref, which is always refs/heads/main for workflow_run, so all Renovate PRs shared one group and cancelled each other's runs ("Canceling since a higher priority waiting request ... exists"). Key on the failed run's branch instead: one group per Renovate PR, and a newer run for the same branch still cancels the stale one. pull_request events keep their PR-number key.
+# The generated default keys on github.ref, which is always refs/heads/main for workflow_run, so all Renovate PRs shared one group and cancelled each other's runs ("Canceling since a higher priority waiting request ... exists"). Key on the failed run's branch instead: one group per Renovate PR, and a newer run for the same branch still cancels the stale one. pull_request events keep their PR-number key. The conclusion of the triggering run is part of the key on purpose: the agent's own fix push starts a green build-publish, which starts this workflow again and is skipped by the if above, but a skipped run still joins the group first and cancelled the agent run that was just finishing (evals, conclusion, usage accounting). With the conclusion in the key, the green run lands in a different group.
 concurrency:
-  group: "gh-aw-${{ github.workflow }}-${{ github.event.workflow_run.head_branch || github.event.pull_request.number || github.run_id }}"
+  group: "gh-aw-${{ github.workflow }}-${{ github.event.workflow_run.head_branch || github.event.pull_request.number || github.run_id }}-${{ github.event.workflow_run.conclusion }}"
   cancel-in-progress: true
 permissions:
   contents: read
@@ -67,17 +67,6 @@ safe-outputs:
         - /pom.xml
   create-pull-request-review-comment:
     max: 10
-evals:
-  - id: operational_value
-    question: Does the agent output show that a failing Renovate dependency update pull request was fixed by a pushed commit, or escalated with a specific explanation, so that no failing update was left unexplained?
-  - id: renovate_only_pushes
-    question: Did the agent avoid pushing code when the pull request was not authored by Renovate?
-  - id: tests_not_weakened
-    question: Did the agent avoid deleting, disabling or weakening tests in its pushed changes?
-  - id: skill_named_for_findings
-    question: Does every actionable finding in the agent output name the skill that informed it?
-  - id: escalation_is_specific
-    question: When the agent reported that it could not fix a pull request, does the output state the failing command or error it could not resolve?
 timeout-minutes: 15
 ---
 
