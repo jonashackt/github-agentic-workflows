@@ -585,12 +585,7 @@ That a push with the App token starts `build-publish` is derived from the gh-aw 
 
 ### If you want a setup for all your repositories
 
-You register the App once and reuse it for every repository you want the agent to look after:
-
-- __Installation__: choose `All repositories` in step 3 to cover repositories you create later, at the price of write access to all of them. With selected repositories you add each new one by hand under https://github.com/settings/installations.
-- __Token scope__: a single run gets less than the installation. Without a `repositories` field the gh-aw docs say the minted token is limited to the repository the workflow runs in, only `repositories: ["*"]` opens it to everything. Leave the field out.
-- __Secret per repository__: set the secret again in every repository, only the `gh secret set` line of step 4 (the key already sits in `~/.config/renovate-repair/`). As far as I know a personal account has no account-wide Actions secrets (an organization has). The Client ID is the same everywhere and already written into the workflow. For many repos a loop does it: `for r in repo-a repo-b; do gh secret set APP_PRIVATE_KEY -R jonashackt/$r < ~/.config/renovate-repair/private-key.pem; done`. Or generate one key per repository (an App can have several keys, each revocable on its own).
-- __Workflow per repository__: copy [skill-pr-reviewer.md](.github/workflows/skill-pr-reviewer.md) and the skill in `.github/skills/`, adjust the build command in the prompt and compile. The frontmatter stays as it is.
+Everything above is the setup for one repository. For many repositories the same pieces live in [jonashackt/renovate-repair](https://github.com/jonashackt/renovate-repair): a shared, versioned workflow part and skill that each repository imports through a small workflow file, plus a [guide for the GitHub App](https://github.com/jonashackt/renovate-repair/blob/main/docs/github-app.md) covering the installation, the token scope and the secret per repository.
 
 ### Make Renovate accept the fix commits
 
