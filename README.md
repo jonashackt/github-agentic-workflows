@@ -546,16 +546,25 @@ I derived these permissions from the safe outputs this workflow uses. If a run c
 ![](docs/create-github-app-for-ai-pr-reviewer-02.png)
 
 
-__2. Create a private key__: after registering the App, there should be a hint at the top of the App's settings page, _Registration successful. You must generate a private key in order to install your GitHub App_. Click on `New key`, which downloads you a `.pem` file. Note the __Client ID__ at the top of the page.
+__2. Create a private key__: after registering the App, there should be a hint at the top of the App's settings page, _Registration successful. You must generate a private key in order to install your GitHub App_. Click on `New key`, which downloads you a `.pem` file into `~/Downloads`. Move it out of there right away (step 4). Note the __Client ID__ at the top of the page.
 
 __3. Install the App__ on the repository: Click on _Install App_ in the left menu of the App's settings, in `Choose an account to install renovate-repair on:` press `Install` on your GitHub account - and select `Only select repositories ` and pick this repository - and finally click `Install`. (you can even use my [AI generated logo file](docs/Blue-Badge-Claude-with-Paint-Roller.png) under `Display information/Upload a logo...` for your new GitHub App under https://github.com/settings/installations).
 
-__4. Store the private key__ as a repository secret and delete the key file. The Client ID is not a secret, so it goes straight into the workflow in step 5:
+__4. Store the private key__: first move it from `~/Downloads` to a place of its own, readable only by you, then set it as a repository secret. The Client ID is not a secret, so it goes straight into the workflow in step 5:
 
 ```shell
-gh aw secrets set APP_PRIVATE_KEY --value "$(cat renovate-repair.*.private-key.pem)"
-rm renovate-repair.*.private-key.pem
+mkdir -p -m 700 ~/.config/renovate-repair
+mv ~/Downloads/renovate-repair.*.private-key.pem ~/.config/renovate-repair/private-key.pem
+chmod 600 ~/.config/renovate-repair/private-key.pem
+
+# reads the key from stdin, so it never shows up in the command line or the process list
+gh secret set APP_PRIVATE_KEY -R jonashackt/<repo> < ~/.config/renovate-repair/private-key.pem
 ```
+
+A few notes on the key:
+- GitHub shows it only once. Keep a second copy in a password manager. Losing it isn't dramatic though: you generate a new one in the App's settings and delete the old one separately.
+- Keep `*.pem` out of Git: `echo '*.pem' >> ~/.config/git/ignore` (the default path of Git's global ignore file).
+- To rotate: generate a new key, replace the file, set the secret again in every repo, then delete the old key in the App's settings.
 
 __5. Use the App in the workflow__ by adding this to [skill-pr-reviewer.md](.github/workflows/skill-pr-reviewer.md):
 
@@ -580,7 +589,7 @@ You register the App once and reuse it for every repository you want the agent t
 
 - __Installation__: choose `All repositories` in step 3 to cover repositories you create later, at the price of write access to all of them. With selected repositories you add each new one by hand under https://github.com/settings/installations.
 - __Token scope__: a single run gets less than the installation. Without a `repositories` field the gh-aw docs say the minted token is limited to the repository the workflow runs in, only `repositories: ["*"]` opens it to everything. Leave the field out.
-- __Secret per repository__: run step 4 again in every repository. As far as I know a personal account has no account-wide Actions secrets (an organization has). The Client ID is the same everywhere and already written into the workflow. Keep the `.pem` in a password manager, or generate one key per repository (an App can have several keys, each revocable on its own).
+- __Secret per repository__: set the secret again in every repository, only the `gh secret set` line of step 4 (the key already sits in `~/.config/renovate-repair/`). As far as I know a personal account has no account-wide Actions secrets (an organization has). The Client ID is the same everywhere and already written into the workflow. For many repos a loop does it: `for r in repo-a repo-b; do gh secret set APP_PRIVATE_KEY -R jonashackt/$r < ~/.config/renovate-repair/private-key.pem; done`. Or generate one key per repository (an App can have several keys, each revocable on its own).
 - __Workflow per repository__: copy [skill-pr-reviewer.md](.github/workflows/skill-pr-reviewer.md) and the skill in `.github/skills/`, adjust the build command in the prompt and compile. The frontmatter stays as it is.
 
 ### Make Renovate accept the fix commits
