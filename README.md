@@ -480,6 +480,48 @@ which holds some interesting details:
 
 
 
+# Observability: See what your agent actually does
+
+What I missed at first: a readable view of what the agent did during a run. In a terminal you follow Claude Code's messages, commands and results. In GitHub Actions the `Execute Claude Code CLI` step shows raw JSON.
+
+Luckily gh-aw has a better view: the [Unified Agent Session](https://github.github.com/gh-aw/specs/unified-agent-session-specification/). Open the **Summary** page of a workflow run and expand **Unified session**. It has three parts:
+
+- **Session overview**: model, duration, turns, tool calls, tokens and cost.
+- **Conversation**: agent messages, tool calls and their results in one transcript, like in a local Claude Code session.
+- **Full timeline**: the same chronologically, plus what surrounds the agent: MCP Gateway, firewall, model usage, threat detection and safe outputs.
+
+![](docs/gh-aw-agent-summary-unified-session-conversation.png)
+
+Here is the conversation of the [first analysis run](https://github.com/jonashackt/github-agentic-workflows/actions/runs/43232699468) (shortened, 5 turns, 22 seconds, $0.10):
+
+```text
+[1] ✓ $ git ls-files | head -100 && ls .github/workflows 2>/dev/null
+[2] ✓ $ cat .github/workflows/build-publish.yml renovate.json; cat pom.xml; ...
+[3] ✗ safeoutputs__create_issue [input: {}]
+   └ <tool_use_error>Error: No such tool available: safeoutputs__create_issue
+[4] ✓ $ safeoutputs create_issue '{"title":"Build & CI/CD improvements: ...
+[5] ◆ I analyzed the repository's build and CI/CD setup and filed the
+      prioritized summary as a GitHub issue. [...]
+```
+
+You can see how the agent reads the files, fails to call the `create_issue` tool under the name it expected, and then finds the `safeoutputs` command line instead. That would have been easy to miss in the raw JSON.
+
+## Inspect runs with the gh aw CLI
+
+`gh aw audit <run-id>` prints a structured report of a run: errors, tool usage, token consumption. A good start when a run fails.
+
+For the conversation itself there is the experimental `sessions` command:
+
+```shell
+gh aw sessions download 43232699468 --repo jonashackt/github-agentic-workflows --format markdown -o session.md
+```
+
+Without `--format markdown` you get the underlying JSONL, which is handy for comparing models or prompts and for analysing credit consumption. The rendering needs no additional LLM call. The Unified session is a post-execution view though, I would still like to see this conversation streamed into the Actions step while the agent works.
+
+More: [gh-aw CLI commands](https://github.github.com/gh-aw/setup/cli/) and [Debugging Agentic Workflows](https://github.github.com/gh-aw/troubleshooting/debugging/).
+
+
+
 # Craft your Agentic Workflows
 
 For all the other stages in working with Agentic Workflows we can use - guess what - agents!
